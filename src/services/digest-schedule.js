@@ -1,8 +1,12 @@
 // Decides when a digest card is due. Slots are wall-clock times in the digest
 // timezone (Beijing by default). A run posts the latest slot that has passed,
-// once, as long as it is not more than maxLateMinutes old. A slot missed by
-// more than that is skipped: its news simply goes into the next card, because
-// every card covers everything since the previous card.
+// once, as long as it is not more than maxLateMinutes old.
+//
+// GitHub's own schedule can run hours late, so a later run still catches up a
+// missed slot (marked 补发), unless it is the middle of the night locally
+// (catchUpQuietHours) or the next slot is close (catchUpMinGapMinutes). Those
+// slots are skipped: their news goes into the next card, because every card
+// covers everything since the previous card. Set catchUp: false to turn this off.
 
 export function localParts(date, timeZone) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat("en-CA", {
@@ -43,14 +47,48 @@ export function latestSlot(digest, now = new Date()) {
   return best;
 }
 
+// The first slot after `now`.
+export function nextSlot(digest, now = new Date()) {
+  let best;
+  for (const dayOffset of [0, 1]) {
+    for (const slot of digest.slots) {
+      const at = slotInstant(now, slot.time, digest.timezone, dayOffset);
+      if (at.getTime() <= now.getTime()) continue;
+      if (!best || at < best.at) best = { ...slot, at };
+    }
+  }
+  return best;
+}
+
+function minutesOfDay(hhmm) {
+  const [hour, minute] = hhmm.split(":").map(Number);
+  return hour * 60 + minute;
+}
+
+// True when local time falls in [start, end), wrapping past midnight if needed.
+function inQuietHours(now, timeZone, [start, end]) {
+  const p = localParts(now, timeZone);
+  const t = Number(p.hour) * 60 + Number(p.minute);
+  const s = minutesOfDay(start);
+  const e = minutesOfDay(end);
+  return s <= e ? t >= s && t < e : t >= s || t < e;
+}
+
 // { due: true, slot } when this run should post a card; otherwise why not.
 export function digestDue(digest, lastSlotKey, now = new Date()) {
   const slot = latestSlot(digest, now);
   if (!slot) return { due: false, reason: "no-slot" };
   if (lastSlotKey && lastSlotKey >= slot.key) return { due: false, reason: "already-posted", slot };
   const lateMinutes = (now.getTime() - slot.at.getTime()) / 60000;
-  if (lateMinutes > digest.maxLateMinutes) return { due: false, reason: "missed", slot };
-  return { due: true, slot };
+  if (lateMinutes <= digest.maxLateMinutes) return { due: true, slot };
+  if (digest.catchUp === false) return { due: false, reason: "missed", slot };
+  if (inQuietHours(now, digest.timezone, digest.catchUpQuietHours || ["00:00", "07:00"])) {
+    return { due: false, reason: "missed-quiet-hours", slot };
+  }
+  const next = nextSlot(digest, now);
+  const gapMinutes = next ? (next.at.getTime() - now.getTime()) / 60000 : Infinity;
+  if (gapMinutes < (digest.catchUpMinGapMinutes ?? 60)) return { due: false, reason: "missed-next-soon", slot };
+  return { due: true, reason: "catch-up", slot: { ...slot, title: `${slot.title} · 补发`, catchUp: true } };
 }
 
 // "11月19日" for the card title.
