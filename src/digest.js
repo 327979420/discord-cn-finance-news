@@ -7,7 +7,6 @@ import { matchesKeywordRules, normalizeNewsFingerprint } from "./utils/text.js";
 import { selectImportantItems, isMajorEarningsResult, isFinanciallyRelevantText } from "./services/importance.js";
 import { snapshotRows, snapshotForPrompt } from "./services/market-snapshot.js";
 import { buildDigestEmbed, embedToText } from "./services/digest-card.js";
-import { localTimeLabel } from "./services/digest-schedule.js";
 
 const contentHashFor = (item) => sha256(normalizeNewsFingerprint(item.title));
 
@@ -84,7 +83,7 @@ export async function runDigestCycle(deps) {
     };
     try {
       written = await writer.write(input);
-      if (!written.sections.length) throw new Error("no line passed the checks");
+      if (!written.lines.length) throw new Error("no line passed the checks");
     } catch (error) {
       writerError = errorText(error);
       logger.error({ writer: writer.name, error: writerError }, "简报撰写失败，改用原始标题");
@@ -92,7 +91,7 @@ export async function runDigestCycle(deps) {
     }
     for (const drop of written.dropped || []) logger.warn(drop, "简报行未通过检查，已删除");
   } else {
-    written = { headline: "", sections: [], dropped: [], writer: "none" };
+    written = { headline: "", lines: [], dropped: [], writer: "none" };
   }
 
   const result = {
@@ -102,7 +101,7 @@ export async function runDigestCycle(deps) {
     writerError,
     fetched: items.length,
     candidates: candidates.length,
-    lines: written.sections.reduce((total, section) => total + section.lines.length, 0),
+    lines: written.lines.length,
     dropped: (written.dropped || []).length,
     failedSources,
     failedItems: 0,
@@ -112,8 +111,7 @@ export async function runDigestCycle(deps) {
   if (!result.lines && !marketRows.length) {
     logger.warn({ slot: slot.key }, "本时段没有可发内容，跳过");
   } else {
-    const windowLabel = `${localTimeLabel(new Date(windowStart), digest.timezone)}–${localTimeLabel(now, digest.timezone)} 北京时间`;
-    const embed = buildDigestEmbed({ slot, digest: written, marketRows, timeZone: digest.timezone, now, windowLabel });
+    const embed = buildDigestEmbed({ slot, digest: written, marketRows, timeZone: digest.timezone, now });
     try {
       await publisher.publishEmbed(embed, embedToText(embed));
       result.posted = true;
@@ -125,7 +123,7 @@ export async function runDigestCycle(deps) {
   }
 
   if (!config.DRY_RUN) {
-    const used = [...new Set(written.sections.flatMap((section) => section.lines.flatMap((line) => line.items)))];
+    const used = [...new Set(written.lines.flatMap((line) => line.items))];
     const usedIds = new Set(used.map((item) => item.id));
     // A headline-only fallback leaves the unused items open, for the next card's editor.
     const omitted = written.writer === "claude" ? candidates.filter((item) => !usedIds.has(item.id)) : [];
