@@ -119,7 +119,7 @@ GDELT 只进简报卡（由 Claude 翻译）；它经常限流（429），失败
 
 迟到补发：某次运行比卡点晚超过 `maxLateMinutes`（150 分钟）时，仍会补发这张卡（标题带「补发」），除非是北京时间 00:00–07:00（`catchUpQuietHours`），或者离下一张卡不到 60 分钟（`catchUpMinGapMinutes`）。这两种情况下新闻并入下一张卡。`catchUp: false` 关闭补发。
 
-手动出一张卡试试：Actions → Chinese Finance News Broadcast → Run workflow，勾选 `force_digest`（再勾 `dry_run` 就只在日志里预览）。
+手动出一张卡试试：Actions → Chinese Finance News Broadcast → Run workflow，勾选 `force_digest`（再勾 `dry_run` 就只在日志里预览；预览不管之前的卡用过哪些新闻，按最近 18 小时出一张完整的卡）。
 
 ## 5. 关键参数
 

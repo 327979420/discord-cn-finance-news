@@ -39,8 +39,11 @@ export async function runDigestCycle(deps) {
   const quotes = sources.flatMap((source) => source.lastQuotes || []);
   const marketRows = snapshotRows(quotes, slot.regions);
 
+  // A forced preview (dry run + force_digest) ignores what earlier cards used,
+  // so it shows a full card for the whole window instead of the few new items.
+  const preview = Boolean(config.DRY_RUN && config.FORCE_DIGEST);
   const windowStart = Math.max(
-    Date.parse(store.getState("last_digest_at") || "") || 0,
+    preview ? 0 : Date.parse(store.getState("last_digest_at") || "") || 0,
     now.getTime() - digest.maxWindowHours * 3600000
   );
   const seen = new Set(items.map((item) => item.id));
@@ -53,6 +56,7 @@ export async function runDigestCycle(deps) {
     if (item.timestampReliable === false || !Number.isFinite(publishedAt)) return false;
     if (publishedAt > now.getTime() + 300000 || publishedAt < windowStart) return false;
     if (!matchesKeywordRules(item.title, item.description, config.includeKeywords, config.excludeKeywords)) return false;
+    if (preview) return true;
     if (store.isFinalized(item.id)) return false;
     if (store.hasContentHash(contentHashFor(item))) return false;
     return !store.findSimilarSent(item.title, {
