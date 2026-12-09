@@ -117,6 +117,8 @@ GDELT 只进简报卡（由 Claude 翻译）；它经常限流（429），失败
 1. `CLAUDE_CODE_OAUTH_TOKEN`：在本机运行 `claude setup-token` 生成，`gh secret set CLAUDE_CODE_OAUTH_TOKEN -R 327979420/discord-cn-finance-news`。使用订阅额度，每天约 4 次调用。
 2. 准点调度：GitHub 自带的定时任务一天只触发几次，所以由 `scheduler/` 里的 Cloudflare Worker 每 15 分钟触发一次工作流。部署方法写在 `scheduler/wrangler.jsonc` 顶部，需要一个只授权本仓库、Actions 读写的 fine-grained GitHub 令牌。
 
+迟到补发：某次运行比卡点晚超过 `maxLateMinutes`（150 分钟）时，仍会补发这张卡（标题带「补发」），除非是北京时间 00:00–07:00（`catchUpQuietHours`），或者离下一张卡不到 60 分钟（`catchUpMinGapMinutes`）。这两种情况下新闻并入下一张卡。`catchUp: false` 关闭补发。
+
 手动出一张卡试试：Actions → Chinese Finance News Broadcast → Run workflow，勾选 `force_digest`（再勾 `dry_run` 就只在日志里预览）。
 
 ## 5. 关键参数

@@ -39,7 +39,22 @@ test("a slot is due once, and skipped when the run is too late", () => {
     [true, "2026-11-19 12:00"]
   );
   assert.equal(digestDue(digestConfig, "2026-11-19 12:00", now).reason, "already-posted");
-  assert.equal(digestDue(digestConfig, undefined, new Date("2026-11-19T07:00:00Z")).reason, "missed"); // 15:00, 3h late
+  const late = new Date("2026-11-19T07:00:00Z"); // 15:00 Beijing, 3h late for 12:00
+  assert.equal(digestDue({ ...digestConfig, catchUp: false }, "2026-11-19 07:30", late).reason, "missed");
+});
+
+test("a run that is hours late catches up the missed card, except at night or just before the next one", () => {
+  // 15:50 Beijing: 12:00 missed by 230 minutes, 17:00 still 70 minutes away -> post it as 补发
+  const due = digestDue(digestConfig, "2026-11-19 07:30", new Date("2026-11-19T07:50:00Z"));
+  assert.deepEqual([due.due, due.reason, due.slot.key, due.slot.title], [true, "catch-up", "2026-11-19 12:00", "午间 · 亚太盘中 · 补发"]);
+  // 16:20 Beijing: 17:00 is 40 minutes away, so the next card covers it
+  assert.equal(digestDue(digestConfig, "2026-11-19 07:30", new Date("2026-11-19T08:20:00Z")).reason, "missed-next-soon");
+  // 03:42 Beijing: 21:15 missed, but nobody wants a card in the middle of the night
+  assert.equal(digestDue(digestConfig, "2026-11-19 17:00", new Date("2026-11-19T19:42:00Z")).reason, "missed-quiet-hours");
+  // Quiet hours can be configured, including a window that wraps past midnight
+  assert.equal(digestDue({ ...digestConfig, catchUpQuietHours: ["23:00", "02:00"] }, "2026-11-19 17:00", new Date("2026-11-19T19:42:00Z")).reason, "catch-up");
+  // Once the catch-up card is recorded, the same slot is not posted again
+  assert.equal(digestDue(digestConfig, "2026-11-19 12:00", new Date("2026-11-19T07:55:00Z")).reason, "already-posted");
 });
 
 test("numbers must come from cited items, allowing rounding and unit changes", () => {

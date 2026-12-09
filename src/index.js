@@ -107,7 +107,7 @@ function decideDigest() {
   if (!digestConfig.enabled) return undefined;
   if (config.FORCE_DIGEST) return { slot: latestSlot(digestConfig) };
   const due = digestDue(digestConfig, store.getState("last_digest_slot"));
-  logger.info({ due: due.due, reason: due.reason, slot: due.slot?.key }, due.due ? "到点发送简报卡" : "非简报时段，只检查紧急事件");
+  logger.info({ due: due.due, reason: due.reason, slot: due.slot?.key }, due.due ? (due.slot.catchUp ? "补发错过的简报卡" : "到点发送简报卡") : "非简报时段，只检查紧急事件");
   return due.due ? due : undefined;
 }
 
