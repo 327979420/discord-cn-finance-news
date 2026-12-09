@@ -76,14 +76,21 @@ export class MarketMovesSource {
   }
 }
 
-// Yahoo Taiwan tables read 股價 漲跌 漲跌幅(%) 買進 賣出 開盤 昨收 … and show
-// direction only by colour and a small triangle, never a minus sign. Turns the
-// triangle in each change cell into an explicit "+" or "-" before tags are stripped.
+// Yahoo Taiwan tables read 股價 漲跌 漲跌幅(%) … 昨收 and show direction only by
+// colour and a small triangle, never a minus sign. Turns the triangle in each
+// change cell into an explicit "+" or "-" before tags are stripped.
+// Since the 2026-12-03 redesign each change cell carries a screen-reader label
+// (<span class="sr-only">上漲</span> / 下跌) instead.
 export function markTrend(html) {
-  return String(html).replace(
-    /(C\(\$c-trend-(up|down)\)"[^>]*>\s*<span class="Mend\(4px\) Bds\(s\)"[^>]*><\/span>\s*)(?=[0-9])/g,
-    (_, cell, trend) => `${cell}${trend === "down" ? "-" : "+"}`
-  );
+  return String(html)
+    .replace(
+      /(C\(\$c-trend-(up|down)\)"[^>]*>\s*<span class="Mend\(4px\) Bds\(s\)"[^>]*><\/span>\s*)(?=[0-9])/g,
+      (_, cell, trend) => `${cell}${trend === "down" ? "-" : "+"}`
+    )
+    .replace(
+      /<span class="sr-only">\s*(上漲|上涨|下跌)\s*<\/span>\s*(?=[0-9])/g,
+      (_, label) => (label === "下跌" ? "-" : "+")
+    );
 }
 
 // The direction comes from the marked sign, checked against price minus 昨收

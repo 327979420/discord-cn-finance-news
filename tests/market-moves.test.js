@@ -88,3 +88,14 @@ test("turns Yahoo's colour triangles into signs", () => {
 test("skips a quote whose marked sign contradicts the previous close", () => {
   assert.equal(extractQuote(NVDA_ROW.replace("9.02 4.22%", "+9.02 +4.22%"), "NVDA"), undefined);
 });
+
+test("reads direction from the screen-reader labels of the redesigned Yahoo pages", () => {
+  const svg = '<svg viewBox="0 0 10 7" aria-hidden="true"><path d="M10 7H0L5 0L10 7Z"></path></svg>';
+  const cell = (trend, label, value) => `<td><span data-stock-trend="${trend}" class="text-stock-trend">${svg}<span class="sr-only">${label}</span>${value}</span></td>`;
+  const flat = (value) => `<td><span data-stock-trend="flat">${value}</span></td>`;
+  const row = (trend, label) => `<span>^GSPC</span></th>${flat("7,257.08")}${cell(trend, label, "34.54")}${cell(trend, label, "0.48%")}${flat("7,199.5")}${flat("7,284.28")}${flat("7,235.29")}${flat("7,222.54")}`;
+  const text = (html) => markTrend(html).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  assert.deepEqual(extractQuote(text(row("up", "上漲")), "^GSPC"), { price: 7257.08, absoluteChange: 34.54, changePct: 0.48 });
+  // A label that contradicts 昨收 is not trusted
+  assert.equal(extractQuote(text(row("down", "下跌")), "^GSPC"), undefined);
+});
