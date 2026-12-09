@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { digestDue, latestSlot } from "../src/services/digest-schedule.js";
 import { checkDigest, numberSupported, numbersIn, parseResult, HeadlineDigestWriter } from "../src/services/digest-writer.js";
-import { buildDigestEmbed, sourceLabel, sourceLinks } from "../src/services/digest-card.js";
+import { buildDigestEmbed, sourceLabel, sourceNames } from "../src/services/digest-card.js";
 import { snapshotRows } from "../src/services/market-snapshot.js";
 import { coinbaseQuote } from "../src/sources/market-moves-source.js";
 import { runDigestCycle } from "../src/digest.js";
@@ -71,44 +71,48 @@ const items = [
   { id: "c", source: "BlockBeats快讯", title: "美股收盘三大股指涨跌不一，英伟达跌近3%，AMD涨5.3%", publishedAt: "2026-11-19T00:12:00Z", language: "zh" }
 ];
 
-test("checkDigest keeps traceable lines in topic order and drops the rest", () => {
+test("checkDigest keeps traceable points in the writer's order and drops the rest", () => {
   const draft = {
     headline: "英伟达财报后仍跌近3%",
-    sections: [
-      { topic: "加密货币", lines: [
-        { text: "比特币跌破6.25万美元，1小时爆仓超3812万美元", sources: [1] },
-        { text: "比特币24小时跌5%", sources: [1] }
-      ] },
-      { topic: "美股与科技", lines: [
-        { text: "英伟达财报亮眼仍跌近3%，AMD涨5.3%，市场担忧出口管制", sources: [2, 3] },
-        { text: "某条引用了不存在的条目", sources: [9] }
-      ] }
+    points: [
+      { topic: "加密货币", text: "比特币跌破6.25万美元，1小时爆仓3812万美元", sources: [1] },
+      { topic: "加密货币", text: "比特币24小时跌5%", sources: [1] },
+      { topic: "美股与科技", text: "英伟达财报亮眼仍跌近3%，AMD涨5.3%", sources: [2, 3] },
+      { topic: "美股与科技", text: "某条引用了不存在的条目", sources: [9] },
+      { topic: "美股与科技", text: "英伟达财报亮眼但股价仍然下跌近百分之三，市场继续担忧AI投资与出口管制等四大疑虑", sources: [2] },
+      { topic: "体育", text: "不在列表里的主题", sources: [1] }
     ]
   };
   const checked = checkDigest(draft, items);
   assert.equal(checked.headline, "英伟达财报后仍跌近3%");
-  assert.deepEqual(checked.sections.map((section) => section.topic), ["美股与科技", "加密货币"]);
-  assert.deepEqual(checked.sections[0].lines[0].items.map((item) => item.id), ["b", "c"]);
-  assert.deepEqual(checked.dropped.map((drop) => drop.reason.split(":")[0]).sort(), ["unknown-source", "unsupported-number"]);
+  assert.deepEqual(checked.lines.map((line) => line.topic), ["加密货币", "美股与科技"]);
+  assert.deepEqual(checked.lines[1].items.map((item) => item.id), ["b", "c"]);
+  assert.deepEqual(checked.dropped.map((drop) => drop.reason.split(":")[0]).sort(), ["too-long", "unknown-source", "unknown-topic", "unsupported-number"]);
+});
+
+test("checkDigest caps points per topic and in total", () => {
+  const points = Array.from({ length: 8 }, (_, index) => ({ topic: index < 4 ? "加密货币" : "公司动态", text: `比特币消息${index}`, sources: [1] }));
+  const checked = checkDigest({ headline: "", points: points.map((point) => ({ ...point, text: point.text.replace(/\d/, "") })) }, items);
+  assert.deepEqual(checked.lines.map((line) => line.topic), ["加密货币", "加密货币", "加密货币", "公司动态", "公司动态", "公司动态"]);
 });
 
 test("checkDigest drops a headline with an invented number", () => {
-  const checked = checkDigest({ headline: "英伟达暴跌8%", sections: [] }, items);
+  const checked = checkDigest({ headline: "英伟达暴跌8%", points: [] }, items);
   assert.equal(checked.headline, "");
 });
 
 test("parseResult reads Claude Code's structured output and reports failures", () => {
-  const draft = { headline: "x", sections: [] };
+  const draft = { headline: "x", points: [] };
   assert.deepEqual(parseResult(JSON.stringify({ type: "result", is_error: false, structured_output: draft })), draft);
   assert.throws(() => parseResult(JSON.stringify({ type: "result", is_error: true, result: "Not logged in" })), /Not logged in/);
 });
 
 test("headline fallback prefers simplified-Chinese sources over raw teaser titles", async () => {
   const written = await new HeadlineDigestWriter().write({ items: items.map((item, index) => ({ ...item, importanceScore: 90 - index })) });
-  assert.deepEqual(written.sections[0].lines.map((line) => line.items[0].id), ["a", "c", "b"]);
+  assert.deepEqual(written.lines.map((line) => line.items[0].id), ["a", "c", "b"]);
 });
 
-test("market rows bold moves past the alert threshold and keep only big stock moves", () => {
+test("market rows use arrows, bold moves past the alert threshold and keep only big stock moves", () => {
   const rows = snapshotRows([
     { symbol: "^GSPC", short: "标普", region: "us", group: "index", changePct: -1.6, dayThreshold: 1.5 },
     { symbol: "^IXIC", short: "纳指", region: "us", group: "index", changePct: 0.42, dayThreshold: 1.8 },
@@ -117,9 +121,9 @@ test("market rows bold moves past the alert threshold and keep only big stock mo
     { symbol: "BTC-USD", short: "BTC", group: "cross-asset", type: "crypto", changePct: -2.33, dayThreshold: 5 }
   ], ["us", "stocks", "cross", "asia"]);
   assert.deepEqual(rows, [
-    { label: "美股", text: "标普 **-1.60%** · 纳指 +0.42%" },
-    { label: "个股", text: "NVDA -2.89%" },
-    { label: "资产", text: "BTC -2.33%" }
+    { label: "美股", text: "标普 **▼1.60%**　纳指 ▲0.42%" },
+    { label: "个股", text: "NVDA ▼2.89%" },
+    { label: "其他", text: "BTC ▼2.33%" }
   ]);
 });
 
@@ -128,21 +132,30 @@ test("Coinbase 24-hour stats give a signed change", () => {
   assert.equal(coinbaseQuote({ open: "0", last: "1" }), undefined);
 });
 
-test("the card links each source once and labels the writer", () => {
+test("the card is a headline, market rows and numbered one-line points with one link each", () => {
   assert.equal(sourceLabel("GDELT · www.reuters.com"), "reuters.com");
-  assert.equal(sourceLinks([items[1], items[2], items[0]]), "[Yahoo](https://tw.news.yahoo.com/b) · 律动");
+  assert.equal(sourceNames([items[1], items[2], items[0]]), "Yahoo、律动");
   const embed = buildDigestEmbed({
     slot: { title: "早报 · 美股收盘", at: new Date("2026-11-18T23:30:00Z") },
-    digest: { headline: "英伟达财报后仍跌近3%", writer: "claude", sections: [{ topic: "美股与科技", lines: [{ text: "英伟达跌近3%", items: [items[1]] }] }] },
-    marketRows: [{ label: "美股", text: "标普 -0.23%" }],
+    digest: { headline: "英伟达财报后仍跌近3%", writer: "claude", lines: [
+      { topic: "美股与科技", text: "AMD涨5.3%，英伟达跌近3%", items: [items[2], items[1]] },
+      { topic: "加密货币", text: "比特币跌破6.25万美元", items: [items[0]] }
+    ] },
+    marketRows: [{ label: "美股", text: "标普 ▼0.23%" }],
     timeZone: "Asia/Shanghai",
-    now: new Date("2026-11-18T23:31:00Z"),
-    windowLabel: "21:15–07:31 北京时间"
+    now: new Date("2026-11-18T23:31:00Z")
   });
   assert.equal(embed.title, "早报 · 美股收盘 · 11月19日");
-  assert.equal(embed.description, "**英伟达财报后仍跌近3%**\n\n`美股` 标普 -0.23%");
-  assert.equal(embed.fields[0].value, "• 英伟达跌近3%  [Yahoo](https://tw.news.yahoo.com/b)");
-  assert.match(embed.footer.text, /Claude 整理/);
+  assert.equal(embed.description, [
+    "**英伟达财报后仍跌近3%**",
+    "",
+    "`美股` 标普 ▼0.23%",
+    "",
+    "① `美股` AMD涨5.3%，英伟达跌近3% [↗](https://tw.news.yahoo.com/b)",
+    "② `加密` 比特币跌破6.25万美元"
+  ].join("\n"));
+  assert.equal(embed.fields, undefined);
+  assert.equal(embed.footer.text, "Claude 整理 · 来源 律动、Yahoo");
 });
 
 function quietLogger() {
@@ -167,7 +180,7 @@ test("a digest run posts one card, uses the pool and closes what it considered",
         writer: "claude",
         headline: "",
         dropped: [],
-        sections: [{ topic: "加密货币", lines: [{ text: "比特币跌破6.25万美元", items: [given.find((item) => item.id === "f")] }] }]
+        lines: [{ topic: "加密货币", text: "比特币跌破6.25万美元", items: [given.find((item) => item.id === "f")] }]
       })
     },
     fallbackWriter: new HeadlineDigestWriter(),
@@ -211,20 +224,18 @@ test("between cards only an emergency posts, within the daily cap", async (t) =>
   assert.deepEqual(store.poolSince("2000-01-01T00:00:00Z").map((item) => item.id).sort(), ["e", "r"]);
 });
 
-test("long topics split into extra fields and URLs drop when the card is too big", () => {
-  const longUrl = `https://tw.news.yahoo.com/${"%E8%BC%9D".repeat(60)}-1.html`;
-  const lines = Array.from({ length: 9 }, (_, index) => ({ text: `第${index + 1}条：${"英伟达".repeat(20)}`, items: [{ source: "Yahoo股市国际财经", url: `${longUrl}?${index}` }, { source: "BlockBeats快讯" }] }));
+test("links drop when the card would pass Discord's description limit", () => {
+  const longUrl = `https://tw.news.yahoo.com/${"%E8%BC%9D".repeat(200)}-1.html`;
+  const lines = Array.from({ length: 6 }, (_, index) => ({ topic: "公司动态", text: `第${index + 1}条`, items: [{ source: "Yahoo股市国际财经", url: `${longUrl}?${index}` }] }));
   const embed = buildDigestEmbed({
     slot: { title: "早报 · 美股收盘", at: new Date("2026-11-18T23:30:00Z") },
-    digest: { headline: "", writer: "claude", sections: [{ topic: "美股与科技", lines: lines.slice(0, 4) }, { topic: "公司动态", lines: lines.slice(4) }] },
+    digest: { headline: "", writer: "claude", lines },
     marketRows: [],
     timeZone: "Asia/Shanghai"
   });
-  const total = embed.fields.reduce((sum, field) => sum + field.name.length + field.value.length, 0);
-  assert.ok(total <= 5600);
-  assert.ok(embed.fields.every((field) => field.value.length <= 1024));
-  assert.equal(embed.fields.filter((field) => field.name !== "​").length, 2);
-  assert.equal(embed.fields.flatMap((field) => field.value.split("\n")).length, 9);
+  assert.ok(embed.description.length <= 4096);
+  assert.equal(embed.description.split("\n").length, 6);
+  assert.ok(!embed.description.includes("↗"));
 });
 
 test("EquationNews items become clean simplified-Chinese news and skip exchange notices", async () => {

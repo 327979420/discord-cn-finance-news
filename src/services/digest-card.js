@@ -1,14 +1,15 @@
-// Lays out a digest as one Discord embed: title with slot and date, the main
-// story in bold, compact market rows, then one field per topic with each line
-// followed by its source links. Layout lives here, not in the prompt, so every
-// card looks the same whichever writer produced the text.
+// Lays out a digest as one Discord embed, built to be scanned in seconds:
+// title with slot and date, the main story in bold, two or three market rows
+// with ▲▼, then up to six numbered one-line points, each with a grey topic tag
+// and one small ↗ link. Source names sit once in the footer. Layout lives here,
+// not in the prompt, so every card looks the same whichever writer produced it.
 
 import { localDateLabel } from "./digest-schedule.js";
+import { TOPIC_TAGS } from "./digest-writer.js";
 
 const COLOR = 0x3b82f6;
-const FIELD_LIMIT = 1024;
 const DESCRIPTION_LIMIT = 4096;
-const EMBED_BUDGET = 5600; // Discord allows 6000 characters per embed; leave room for title and footer
+const NUMBERS = ["①", "②", "③", "④", "⑤", "⑥", "⑦", "⑧", "⑨"];
 
 const SOURCE_LABEL = [
   [/^BlockBeats/i, "律动"],
@@ -27,63 +28,45 @@ export function sourceLabel(source) {
   return String(source);
 }
 
-// "[律动](url) · [Yahoo](url)", one link per source, plain text when there is no URL.
-export function sourceLinks(items) {
-  const seen = new Map();
-  for (const item of items) {
-    const label = sourceLabel(item.source);
-    if (!seen.has(label) || (!seen.get(label) && item.url)) seen.set(label, item.url);
-  }
-  return [...seen].map(([label, url]) => (url ? `[${label}](${url})` : label)).join(" · ");
+// "Yahoo、律动、方程式": each source once, in order of first use.
+export function sourceNames(items) {
+  return [...new Set(items.map((item) => sourceLabel(item.source)))].join("、");
+}
+
+function linkFor(items) {
+  const url = items.find((item) => item.url)?.url;
+  return url ? ` [↗](${String(url).replace(/\(/g, "%28").replace(/\)/g, "%29")})` : "";
 }
 
 function escapeMarkdown(text) {
   return String(text).replace(/([*_`~|>\\[\]])/g, "\\$1");
 }
 
-// Splits a topic's lines over as many fields as the 1024-character limit needs.
-function topicFields(name, lines) {
-  const fields = [];
-  let current = [];
-  let length = 0;
-  for (const line of lines) {
-    if (current.length && length + line.length + 1 > FIELD_LIMIT) {
-      fields.push(current);
-      current = [];
-      length = 0;
+export function buildDigestEmbed({ slot, digest, marketRows, timeZone, now = new Date() }) {
+  const lines = digest.lines || [];
+  const render = (withLinks) => {
+    const blocks = [];
+    if (digest.headline) blocks.push(`**${escapeMarkdown(digest.headline)}**`);
+    if (marketRows.length) blocks.push(marketRows.map((row) => `\`${row.label}\` ${row.text}`).join("\n"));
+    if (lines.length) {
+      blocks.push(lines.map((line, index) => {
+        const tag = TOPIC_TAGS[line.topic] || line.topic;
+        return `${NUMBERS[index] || `${index + 1}.`} \`${tag}\` ${escapeMarkdown(line.text)}${withLinks ? linkFor(line.items) : ""}`;
+      }).join("\n"));
     }
-    current.push(line.slice(0, FIELD_LIMIT));
-    length += line.length + 1;
-  }
-  if (current.length) fields.push(current);
-  return fields.map((chunk, index) => ({ name: index ? "\u200b" : name, value: chunk.join("\n"), inline: false }));
-}
-
-export function buildDigestEmbed({ slot, digest, marketRows, timeZone, now = new Date(), windowLabel }) {
-  const description = [];
-  if (digest.headline) description.push(`**${escapeMarkdown(digest.headline)}**`);
-  if (marketRows.length) {
-    if (description.length) description.push("");
-    for (const row of marketRows) description.push(`\`${row.label}\` ${row.text}`);
-  }
-  const render = (withUrls) => digest.sections.flatMap((section) => topicFields(section.topic, section.lines.map((line) => {
-    const links = withUrls ? sourceLinks(line.items.slice(0, 3)) : sourceLinks(line.items.slice(0, 3).map(({ url, ...item }) => item));
-    return `• ${escapeMarkdown(line.text)}  ${links}`;
-  })));
-  // Yahoo article URLs are long; drop them if the card would pass Discord's 6000-character limit.
-  let fields = render(true);
-  const size = (list) => list.reduce((total, field) => total + field.name.length + field.value.length, 0) + description.join("\n").length;
-  if (size(fields) > EMBED_BUDGET) fields = render(false);
+    return blocks.join("\n\n");
+  };
+  let description = render(true);
+  if (description.length > DESCRIPTION_LIMIT) description = render(false);
+  const used = lines.flatMap((line) => line.items);
   const footer = [
-    windowLabel,
     digest.writer === "claude" ? "Claude 整理" : "原始标题，未经整理",
-    "行情为最新报价"
+    used.length ? `来源 ${sourceNames(used)}` : ""
   ].filter(Boolean).join(" · ");
   return {
     title: `${slot.title} · ${localDateLabel(slot.at || now, timeZone)}`,
     color: COLOR,
-    ...(description.length ? { description: description.join("\n").slice(0, DESCRIPTION_LIMIT) } : {}),
-    fields,
+    ...(description ? { description: description.slice(0, DESCRIPTION_LIMIT) } : {}),
     footer: { text: footer },
     timestamp: now.toISOString()
   };
@@ -93,7 +76,7 @@ export function buildDigestEmbed({ slot, digest, marketRows, timeZone, now = new
 export function embedToText(embed) {
   const parts = [`== ${embed.title} ==`];
   if (embed.description) parts.push(embed.description);
-  for (const field of embed.fields) parts.push(`\n【${field.name}】\n${field.value}`);
+  for (const field of embed.fields || []) parts.push(`\n【${field.name}】\n${field.value}`);
   parts.push(`\n(${embed.footer.text})`);
   return parts.join("\n");
 }
