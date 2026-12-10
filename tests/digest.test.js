@@ -261,7 +261,7 @@ test("EquationNews items become clean simplified-Chinese news and skip exchange 
 test("EquationNews pages back until the lookback window", async () => {
   const { EquationNewsSource } = await import("../src/sources/equation-news-source.js");
   const now = Date.now();
-  const page = (start, cursor) => ({ items: Array.from({ length: 50 }, (_, i) => ({ no: start + i, time: new Date(now - (start + i) * 600000).toISOString(), channels: ["tradfi"], source: "Tradfin", zh: `第${start + i}条新闻标题内容` })), next_cursor: cursor });
+  const page = (start, cursor) => ({ items: Array.from({ length: 50 }, (_, i) => ({ no: start + i, time: new Date(now - (start + i) * 600000 + 60000).toISOString(), channels: ["tradfi"], source: "Tradfin", zh: `第${start + i}条新闻标题内容` })), next_cursor: cursor });
   const requested = [];
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
@@ -274,7 +274,7 @@ test("EquationNews pages back until the lookback window", async () => {
     const items = await source.fetch({ timeoutMs: 1000 });
     assert.equal(requested.length, 2); // second page reaches past 12 hours, so it stops
     assert.ok(items.every((item) => now - Date.parse(item.publishedAt) <= 12 * 3600000));
-    assert.equal(items.length, 73); // items 0..72 are within 12h at 10-minute spacing
+    assert.equal(items.length, 73); // items 0..72 are within 12h at 10-minute spacing (offset 1 min so item 72 is not on the edge)
   } finally {
     globalThis.fetch = originalFetch;
   }
