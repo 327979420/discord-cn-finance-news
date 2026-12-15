@@ -133,7 +133,9 @@ export function detectDailyPageMove(quote, instrument, now = new Date()) {
   const direction = changePct >= 0 ? "涨" : "跌";
   const absPct = Math.abs(changePct);
   const ticker = instrument.type === "stock" ? `（${instrument.symbol}）` : "";
-  const title = `${instrument.name}${ticker}日内${direction}${formatPercent(absPct)}`;
+  // Crypto has no session close: its change is over the past 24 hours, not since today's open.
+  const scope = instrument.type === "crypto" ? "24小时" : "日内";
+  const title = `${instrument.name}${ticker}${scope}${direction}${formatPercent(absPct)}`;
   const sessionDate = now.toISOString().slice(0, 10);
   const level = Math.max(1, Math.floor(absPct / threshold));
   const id = `market:${sha256(`${instrument.symbol}:day:${direction}:${level}:${sessionDate}`)}`;
@@ -147,7 +149,7 @@ export function detectDailyPageMove(quote, instrument, now = new Date()) {
     source,
     sourceKind: "market",
     title,
-    description: `最新价${quote.price}；日内${direction}${formatPercent(absPct)}`,
+    description: `最新价${quote.price}；${scope}${direction}${formatPercent(absPct)}`,
     publishedAt: now.toISOString(),
     language: "zh",
     marketMovePct: changePct,
