@@ -70,6 +70,13 @@ test("reads a fall from the previous close when the page shows no minus sign", (
   assert.equal(alert.title, "纳斯达克综合指数日内跌2.86%");
 });
 
+test("crypto alerts say 24小时, since their change is not since today's open", () => {
+  const btc = { symbol: "BTC-USD", name: "比特币", group: "cross-asset", type: "crypto", dayThreshold: 5 };
+  const alert = detectDailyPageMove({ price: 43651.79, changePct: -7.77 }, btc);
+  assert.equal(alert.title, "比特币24小时跌7.77%");
+  assert.match(alert.description, /；24小时跌7\.77%$/);
+});
+
 test("reads a rise from the previous close", () => {
   assert.equal(extractQuote("ORCL 139.56 8.89 6.80% 139.50 139.60 132.00 130.67 140.10 131.20 40.1M 10/31 04:00", "ORCL").changePct, 6.8);
 });
